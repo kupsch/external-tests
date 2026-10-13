@@ -47,7 +47,7 @@ add_dependencies(
 
 # create, attach and dlopen need a live process; the others only read and
 # write files.
-set(_file_scenarios rewrite rewrite-dep reopen)
+set(_file_scenarios rewrite rewrite-dep reopen callee)
 set(_live_scenarios create attach dlopen)
 foreach(_s IN LISTS _file_scenarios _live_scenarios)
   set(_requires)

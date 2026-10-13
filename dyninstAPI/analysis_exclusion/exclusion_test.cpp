@@ -16,6 +16,7 @@
 //   reopen       open one library three times: as an excluded dependency,
 //                named directly to openBinary, and as a dependency again
 //                after the patterns are cleared
+//   callee       a call in a function parsed on demand names its callee
 //
 // create, attach and dlopen need a live process.  The others only read and
 // write files.
@@ -91,7 +92,8 @@ enum class Scenario
     Dlopen,
     Rewrite,
     RewriteDep,
-    Reopen
+    Reopen,
+    Callee
 };
 
 
@@ -111,6 +113,7 @@ static const ScenarioInfo scenarios[]{
     { "rewrite", Scenario::Rewrite, false },
     { "rewrite-dep", Scenario::RewriteDep, false },
     { "reopen", Scenario::Reopen, false },
+    { "callee", Scenario::Callee, false },
 };
 
 
@@ -811,6 +814,90 @@ static void sceneReopen(Tally &t, BPatch &bpatch, bool exclude)
 }
 
 
+// A call in a function parsed on demand must name its callee.  On ppc64
+// (ELFv2) a function that uses the TOC has two entry points: a global one
+// that sets r2, and a local one 8 bytes later that skips it.  The symbol is
+// on the global entry, but a call within the object goes to the local one,
+// so the parse finds a function there with no symbol.  Dyninst must pair the
+// two entries for the callee to get its name.  Elsewhere there is one entry.
+static void sceneCallee(Tally &t, BPatch &bpatch, bool exclude)
+{
+    BPatch_binaryEdit *be{bpatch.openBinary("./mutatee", withDependencies)};
+    t.check(be != nullptr, "openBinary of the executable");
+    if (be == nullptr)
+        return;
+    BPatch_image *img{be->getImage()};
+
+    BPatch_object *dep{findObj(img, "libtoc")};
+    t.check(dep != nullptr, "dependency opened");
+    if (dep == nullptr)
+        return;
+
+    size_t n{funcCount(dep)};
+    t.check(exclude ? (n == 0) : (n > 0),
+            exclude ? "excluded dependency has no CFG up front"
+                    : "dependency parsed up front");
+
+    // Only the caller is looked up by name.  A lookup of the callee would
+    // pair its entry points another way, and the check below would pass even
+    // if the parse hadn't paired them.
+    BPatch_function *caller{findOne(img, "toc_chain")};
+    t.check(caller != nullptr,
+            exclude ? "toc_chain parsed on demand" : "toc_chain found");
+    if (caller == nullptr)
+        return;
+
+    std::vector<BPatch_point *> *calls{caller->findPoint(BPatch_subroutine)};
+    t.check(calls != nullptr && !calls->empty(), "toc_chain has a call site");
+    if (calls == nullptr || calls->empty())
+        return;
+
+    std::string seen;
+    bool named{false};
+    for (auto *call : *calls)  {
+        BPatch_function *callee{call->getCalledFunction()};
+        std::string name{callee ? callee->getName() : "<none>"};
+        if (!seen.empty())
+            seen += ", ";
+        seen += name;
+        if (name == "toc_leaf")
+            named = true;
+    }
+
+    t.check(named, "the call names toc_leaf, not a function invented for it");
+    if (!named)  {
+        // targ<hex> is the parser's name for code with no symbol.  On ppc64
+        // its address should be 8 past toc_leaf.
+        std::printf("      callees seen: %s\n", seen.c_str());
+        for (auto *call : *calls)  {
+            std::printf("      getCalledFunctionName: %s\n",
+                        call->getCalledFunctionName().c_str());
+        }
+
+        // Look toc_leaf up by name, then ask again.  A name that appears only
+        // now means the parse paired the entries but the BPatch layer wasn't
+        // told: mapped_object::linkPowerPreamble runs only on what a lookup
+        // by name returns.
+        findOne(img, "toc_leaf");
+        std::vector<BPatch_point *> *again{
+            caller->findPoint(BPatch_subroutine)};
+        BPatch_function *now{(again && !again->empty())
+                                 ? (*again)[0]->getCalledFunction()
+                                 : nullptr};
+        std::printf("      after looking toc_leaf up by name: %s\n",
+                    now ? now->getName().c_str() : "<none>");
+    }
+
+    // The callee must be a function that can be instrumented, not just a
+    // name.
+    BPatch_function *leaf{(*calls)[0]->getCalledFunction()};
+    std::vector<BPatch_point *> *entry{
+        leaf ? leaf->findPoint(BPatch_entry) : nullptr};
+    t.check(entry != nullptr && !entry->empty(),
+            "the callee has an entry point");
+}
+
+
 // The worker: one scenario, one run, in a directory already prepared.  It
 // leaves its check counts in tally.txt for the parent.
 static ExitCode runWorker(const ScenarioInfo &s, bool exclude)
@@ -842,6 +929,9 @@ static ExitCode runWorker(const ScenarioInfo &s, bool exclude)
         break;
     case Scenario::Reopen:
         sceneReopen(t, bpatch, exclude);
+        break;
+    case Scenario::Callee:
+        sceneCallee(t, bpatch, exclude);
         break;
     }
 

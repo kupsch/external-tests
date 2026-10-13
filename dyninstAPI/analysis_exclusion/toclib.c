@@ -31,6 +31,24 @@ int toc_marker(void)
     return 1;
 }
 
+/* A call within this library, for the callee scenario.  On ppc64 the call
+   goes to toc_leaf's local entry, which has no symbol.  toc_leaf is hidden so
+   that the linker binds the call inside the library; a call to an exported
+   function goes through a PLT stub to the global entry instead.  It reads
+   global data so that it needs r2 and so has both entry points. */
+__attribute__((visibility("hidden"), noinline))
+int toc_leaf(int x)
+{
+    return toc_global + toc_table[x & 3];
+}
+
+/* The addition keeps this from becoming a tail call, which would leave a
+   branch where the test wants a call site. */
+int toc_chain(int x)
+{
+    return toc_leaf(x) + toc_global;
+}
+
 /* Bulk, so that excluding this library removes a measurable number of basic
    blocks rather than a handful.  Each function below is several blocks, and
    there are two hundred of them. */
