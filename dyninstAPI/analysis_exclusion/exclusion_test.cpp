@@ -722,11 +722,23 @@ static int sceneRewrite(BPatch &bpatch, bool exclude, bool intoDep)
           exclude ? "excluded dependency has no CFG up front"
                   : "dependency parsed up front");
 
+    // Through the dependency's own BPatch_object first, before anything else
+    // has asked for toc_get.  That object searches only the modules it was
+    // made with, so an excluded object has to have them up front.
+    std::vector<BPatch_function *> viaObj;
+    if (intoDep)  {
+        lib->findFunction("toc_get", viaObj);
+        check(viaObj.size() == 1, "toc_get found through the dependency's object");
+    }
+
     BPatch_function *target = intoDep ? findOne(img, "toc_get") : findOne(img, "main");
     check(target != NULL, intoDep ? "toc_get found (inside the dependency)"
                                   : "main found (in the executable)");
     if (!target)
         return 1;
+    if (intoDep)
+        check(viaObj.size() == 1 && viaObj[0] == target,
+              "the object and the image find the same toc_get");
 
     std::vector<BPatch_point *> *pts = target->findPoint(BPatch_entry);
     check(pts && !pts->empty(), "entry point found");
