@@ -502,6 +502,20 @@ static BPatch_function *findOne(BPatch_image *img, const char *name)
 }
 
 
+// The function of that name that belongs to obj, looked up through the image
+// that holds obj.
+static BPatch_function *findOneIn(BPatch_image *img, BPatch_object *obj,
+                                  const char *name)
+{
+    std::vector<BPatch_function *> f;
+    img->findFunction(name, f);
+    for (size_t i = 0; i < f.size(); i++)
+        if (f[i]->getModule()->getObject() == obj)
+            return f[i];
+    return NULL;
+}
+
+
 // A call into the object under test.  On ppc64 this needs that object's TOC
 // base in order to set r2.
 static void callAndCheck(BPatch_process *proc, BPatch_image *img,
@@ -808,6 +822,22 @@ static int sceneReopen(BPatch &bpatch, bool exclude)
     // that decides differently builds its own image rather than changing one.
     checkVal((long) funcCount(dep), (long) asDependency,
              "the first edit still sees what it was given");
+
+    // A lookup by name in the first edit's dependency, now that an analyzed
+    // image of the same file exists.  The two images share the file's Symtab,
+    // and each must answer from its own CFG: excluded, the function is parsed
+    // in this image on demand.  toc_sum has not been looked up before, so
+    // nothing cached answers for it.
+    BPatch_function *depSum = findOneIn(be->getImage(), dep, "toc_sum");
+    check(depSum != NULL, "toc_sum found in the first edit's dependency");
+    pts = depSum ? depSum->findPoint(BPatch_entry) : NULL;
+    check(pts && !pts->empty(), "its entry point can be instrumented");
+
+    // ... and that parse did not take the function from the analyzed image.
+    BPatch_function *ownSum = findOneIn(lib->getImage(), own, "toc_sum");
+    check(ownSum != NULL, "toc_sum found in the library opened outright");
+    pts = ownSum ? ownSum->findPoint(BPatch_entry) : NULL;
+    check(pts && !pts->empty(), "its entry point can be instrumented");
     return 0;
 }
 
