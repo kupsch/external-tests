@@ -23,14 +23,20 @@ set_target_properties(
   PROPERTIES BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "$ORIGIN"
 )
 
-add_executable(exclusion_test exclusion_test.cpp)
-target_link_libraries(
+# For a run of every scenario from the command line; ctest skips the
+# live-process tests itself (REQUIRES live_process below)
+if(DYNINST_ENABLE_DYNAMIC_TESTS)
+  set(_dynamic 1)
+else()
+  set(_dynamic 0)
+endif()
+dyninst_add_test_executable(
   exclusion_test
-  PRIVATE Dyninst::dyninstAPI Dyninst::parseAPI Dyninst::symtabAPI
-)
-target_compile_definitions(
-  exclusion_test
-  PRIVATE ARTIFACT_DIR="${CMAKE_CURRENT_BINARY_DIR}"
+  SOURCE_FILES exclusion_test.cpp
+  DEPS Dyninst::dyninstAPI Dyninst::parseAPI Dyninst::symtabAPI
+  DEFINES
+    ARTIFACT_DIR="${CMAKE_CURRENT_BINARY_DIR}"
+    DYNINST_ENABLE_DYNAMIC_TESTS=${_dynamic}
 )
 add_dependencies(
   exclusion_test
@@ -42,31 +48,25 @@ add_dependencies(
 
 # create, attach and dlopen drive a live process and so need ProcControl.
 # rewrite, rewrite-dep and reopen only open and rewrite files on disk.
-set(_dynamic_scenarios create attach dlopen)
-set(_static_scenarios rewrite rewrite-dep reopen)
-
-# When dynamic tests are off they are still registered, and report
-# themselves skipped, rather than vanishing: a test that is absent looks the
-# same as a test nobody wrote.
-if(DYNINST_ENABLE_DYNAMIC_TESTS)
-  target_compile_definitions(exclusion_test PRIVATE DYNINST_ENABLE_DYNAMIC_TESTS=1)
-else()
-  target_compile_definitions(exclusion_test PRIVATE DYNINST_ENABLE_DYNAMIC_TESTS=0)
-endif()
-
-foreach(_s ${_static_scenarios} ${_dynamic_scenarios})
-  add_test(
-    NAME dyninstAPI_analysis_exclusion_${_s}
+# When dynamic tests are off, the live-process tests are still registered and
+# report themselves skipped (REQUIRES live_process).
+set(_file_scenarios rewrite rewrite-dep reopen)
+set(_live_scenarios create attach dlopen)
+foreach(_s IN LISTS _file_scenarios _live_scenarios)
+  set(_requires)
+  if(_s IN_LIST _live_scenarios)
+    set(_requires live_process)
+  endif()
+  # Ask the imported target for the runtime library rather than deriving a
+  # path from Dyninst_DIR: the library directory is not always two levels
+  # above the config directory, and the unversioned .so symlink is not always
+  # installed.
+  dyninst_add_test(
+    dyninstAPI_analysis_exclusion_${_s}
     COMMAND exclusion_test ${_s}
-    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    REQUIRES ${_requires}
+    PROPERTIES
+      WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+      ENVIRONMENT "DYNINSTAPI_RT_LIB=$<TARGET_FILE:Dyninst::dyninstAPI_RT>"
   )
-  # Ask the imported target rather than deriving a path from Dyninst_DIR: the
-  # library directory is not always two levels above the config directory, and
-  # the unversioned .so symlink is not always installed.
-  set_property(
-    TEST dyninstAPI_analysis_exclusion_${_s}
-    PROPERTY ENVIRONMENT "DYNINSTAPI_RT_LIB=$<TARGET_FILE:Dyninst::dyninstAPI_RT>"
-  )
-  # matches kSkipExitCode in exclusion_test.cpp
-  set_property(TEST dyninstAPI_analysis_exclusion_${_s} PROPERTY SKIP_RETURN_CODE 77)
 endforeach()

@@ -11,6 +11,12 @@ dyninst_test_requirement(
   REASON "needs static executables (DYNINST_ENABLE_STATIC_TESTS=OFF)"
 )
 
+dyninst_test_requirement(
+  live_process
+  WHEN DYNINST_ENABLE_DYNAMIC_TESTS
+  REASON "needs a live process (DYNINST_ENABLE_DYNAMIC_TESTS=OFF)"
+)
+
 cmake_host_system_information(RESULT DYNINST_TEST_HOST_ARCH QUERY OS_PLATFORM)
 dyninst_test_requirement(
   static_rewrite

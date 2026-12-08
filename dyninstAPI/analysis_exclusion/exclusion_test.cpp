@@ -56,6 +56,8 @@
 #include "Symbol.h"
 #include "Symtab.h"
 
+#include "dyninst_test_skip.h"
+
 #include <cstdio>
 #include <cstdlib>
 #include <cctype>
@@ -139,10 +141,6 @@ static std::string scenarioNames(const std::string &separator)
     return joined;
 }
 
-// Reported to ctest as "skipped" rather than passed or failed; matches
-// SKIP_RETURN_CODE in CMakeLists.txt.
-static const int kSkipExitCode = 77;
-
 #ifndef DYNINST_ENABLE_DYNAMIC_TESTS
 #define DYNINST_ENABLE_DYNAMIC_TESTS 1
 #endif
@@ -221,7 +219,9 @@ static void checkVal(long got, long want, const char *what)
     bool ok = (got == want);
     std::printf("    %-52s %s", what, ok ? "ok" : "FAIL");
     if (!ok)
-        std::printf("  (got %#lx, want %#lx)", got, want);
+        std::printf("  (got %#lx, want %#lx)",
+                    static_cast<unsigned long>(got),
+                    static_cast<unsigned long>(want));
     std::printf("\n");
     if (!ok)
         failures++;
@@ -1156,10 +1156,10 @@ static int runScenario(const std::string &self, Scenario scenario)
 
     std::printf("=== %s ===\n", name.c_str());
     if (scenarioSkipped(scenario))  {
-        std::printf("  skipped: needs a live process, and this build was "
-                    "configured with DYNINST_ENABLE_DYNAMIC_TESTS=OFF\n");
+        int rc = skip_message("needs a live process "
+                              "(DYNINST_ENABLE_DYNAMIC_TESTS=OFF)");
         std::printf("=== %s: skipped ===\n\n", name.c_str());
-        return kSkipExitCode;
+        return rc;
     }
     int bad = 0;
     std::vector<std::string> ran(2);
@@ -1374,8 +1374,7 @@ int main(int argc, char **argv)
                          scenarioNames(", ").c_str());
             return 2;
         }
-        // one scenario: this is also how ctest runs us, and kSkipExitCode
-        // reaches it as "skipped"
+        // one scenario: this is how ctest runs us
         return runScenario(self, found->second);
     }
 
@@ -1384,7 +1383,7 @@ int main(int argc, char **argv)
     int skipped = 0;
     for (auto const &scenario : allScenarios())  {
         int rc = runScenario(self, scenario);
-        if (rc == kSkipExitCode)
+        if (rc == skipped_exit_code)
             skipped++;
         else if (rc != 0)
             bad = 1;
