@@ -1,4 +1,4 @@
-/* One mutatee, three behaviours:
+/* One mutatee, three modes:
  *   (none)  print and exit promptly          -- create, rewrite
  *   wait    print and stay alive             -- attach
  *   dlopen  stay alive, then dlopen plugins  -- dlopen

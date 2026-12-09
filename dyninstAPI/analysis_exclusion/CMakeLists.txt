@@ -14,17 +14,16 @@ set_target_properties(exclusion_plugB PROPERTIES OUTPUT_NAME plugB)
 add_executable(exclusion_mutatee mutatee.c)
 set_target_properties(exclusion_mutatee PROPERTIES OUTPUT_NAME mutatee)
 target_link_libraries(exclusion_mutatee PRIVATE exclusion_toc ${CMAKE_DL_LIBS})
-# The copy made in each test directory must load the libtoc.so beside it, and
-# in particular the *rewritten* one.  CMake would otherwise bake the build tree
-# into RPATH, and DT_RPATH is searched before LD_LIBRARY_PATH, so the pristine
-# library would win and the rewriting tests would silently prove nothing.
+# Each test copies the mutatee into its own directory, where it must load the
+# libtoc.so beside it: after a rewrite, that is the rewritten one.  A build-tree
+# RPATH would load the original library instead.
 set_target_properties(
   exclusion_mutatee
   PROPERTIES BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "$ORIGIN"
 )
 
-# For a run of every scenario from the command line; ctest skips the
-# live-process tests itself (REQUIRES live_process below)
+# So that a run by hand skips the live-process scenarios too; under ctest,
+# REQUIRES live_process below skips them.
 if(DYNINST_ENABLE_DYNAMIC_TESTS)
   set(_dynamic 1)
 else()
@@ -46,10 +45,8 @@ add_dependencies(
   exclusion_plugB
 )
 
-# create, attach and dlopen drive a live process and so need ProcControl.
-# rewrite, rewrite-dep and reopen only open and rewrite files on disk.
-# When dynamic tests are off, the live-process tests are still registered and
-# report themselves skipped (REQUIRES live_process).
+# create, attach and dlopen need a live process; the others only read and
+# write files.
 set(_file_scenarios rewrite rewrite-dep reopen)
 set(_live_scenarios create attach dlopen)
 foreach(_s IN LISTS _file_scenarios _live_scenarios)
@@ -57,10 +54,7 @@ foreach(_s IN LISTS _file_scenarios _live_scenarios)
   if(_s IN_LIST _live_scenarios)
     set(_requires live_process)
   endif()
-  # Ask the imported target for the runtime library rather than deriving a
-  # path from Dyninst_DIR: the library directory is not always two levels
-  # above the config directory, and the unversioned .so symlink is not always
-  # installed.
+  # Dyninst's runtime library, which every scenario needs.
   dyninst_add_test(
     dyninstAPI_analysis_exclusion_${_s}
     COMMAND exclusion_test ${_s}
